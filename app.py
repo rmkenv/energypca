@@ -61,19 +61,35 @@ def search_stations_by_city(city: str, token: str, radius_deg: float = 0.5):
 
 @st.cache_data(show_spinner=False)
 def fetch_daily_temps(station_id, start_date, end_date, token):
-    params = {
-        'datasetid': 'GHCND',
-        'stationid': station_id,
-        'startdate': start_date,
-        'enddate': end_date,
-        'datatypeid': ['TMAX', 'TMIN'],
-        'units': 'standard',
-        'limit': 1000
-    }
-    raw = noaa_get('/data', params=params, token=token)
-    df = pd.DataFrame(raw.get('results', []))
-    if df.empty:
-        return df
+    """Fetch daily TMAX/TMIN chunked by year — NOAA CDO limits each request to 1 year."""
+    start = pd.Timestamp(start_date)
+    end   = pd.Timestamp(end_date)
+    chunks = []
+    year = start.year
+    while True:
+        chunk_start = max(start, pd.Timestamp(f'{year}-01-01'))
+        chunk_end   = min(end,   pd.Timestamp(f'{year}-12-31'))
+        if chunk_start > end:
+            break
+        params = {
+            'datasetid':  'GHCND',
+            'stationid':  station_id,
+            'startdate':  chunk_start.strftime('%Y-%m-%d'),
+            'enddate':    chunk_end.strftime('%Y-%m-%d'),
+            'datatypeid': ['TMAX', 'TMIN'],
+            'units':      'standard',
+            'limit':      1000
+        }
+        raw = noaa_get('/data', params=params, token=token)
+        results = raw.get('results', [])
+        if results:
+            chunks.append(pd.DataFrame(results))
+        year += 1
+        if year > end.year:
+            break
+    if not chunks:
+        return pd.DataFrame()
+    df = pd.concat(chunks, ignore_index=True)
     df['date'] = pd.to_datetime(df['date']).dt.floor('D')
     piv = df.pivot_table(index='date', columns='datatype', values='value', aggfunc='first').reset_index()
     piv.columns.name = None
