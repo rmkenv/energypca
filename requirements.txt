@@ -4,3 +4,4 @@ numpy>=1.26
 plotly>=5.20
 scikit-learn>=1.4
 requests>=2.31
+lightgbm>=4.3
